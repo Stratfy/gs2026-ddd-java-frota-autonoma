@@ -1,0 +1,189 @@
+@startuml SAFS-Dominio
+' =====================================================================
+' SAFS - Surface Autonomous Fleet System
+' Diagrama de classes da camada de DOMÍNIO
+' FIAP Global Solution 2026 - Grupo Stratfy
+' =====================================================================
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+hide empty members
+
+title SAFS - Camada de Domínio (DDD + Factory Method + Singleton + Template Method)
+
+' ---------------------------------------------------------------------
+' ENTIDADES (hierarquia de sondas)
+' ---------------------------------------------------------------------
+package "domain.model" {
+
+    abstract class Sonda <<Entity / AggregateRoot>> {
+        - id : String
+        - bateria : NivelEnergia
+        - posicaoAtual : Coordenada
+        + {final} executarRotinaAutonoma(destino, terreno) : RelatorioMissao  <<Template Method>>
+        # validarStatus() : void
+        # diagnosticoAdicional() : void
+        + mover(destino, terreno) : void
+        # validarTerreno(terreno) : void  <<hook>>
+        + {abstract} realizarAcaoLocal() : String  <<hook polimórfico>>
+        + {abstract} getTipoSonda() : String
+    }
+
+    class SondaMineradora <<Entity>> {
+        - compartimento : CompartimentoCarga
+        - recursoAlvo : Recurso
+        + realizarAcaoLocal() : String
+        # validarTerreno(terreno) : void
+        + conectarBase() : void
+    }
+
+    class SondaExploradora <<Entity>> {
+        - alcanceSensor : double
+        - fotosCapturadas : int
+        + realizarAcaoLocal() : String
+    }
+
+    interface Recarregavel <<interface>> {
+        + conectarBase() : void
+    }
+
+    class CentroDeComando <<Singleton>> {
+        - {static} INSTANCIA : CentroDeComando
+        - sondasAtivas : Map
+        - relatoriosRecebidos : List
+        - CentroDeComando()
+        + {static} getInstancia() : CentroDeComando
+        + registrarSonda(id, sonda) : void
+        + receberRelatorio(relatorio) : void
+    }
+
+    class RelatorioMissao <<Value Object>> {
+        - idSonda : String
+        - posicaoFinal : Coordenada
+        - energiaRestante : NivelEnergia
+        - resumoAcao : String
+        - instante : LocalDateTime
+    }
+}
+
+' ---------------------------------------------------------------------
+' VALUE OBJECTS imutáveis
+' ---------------------------------------------------------------------
+package "domain.vo" {
+
+    class Coordenada <<Value Object (imutável)>> {
+        - eixoX : int
+        - eixoY : int
+        + distanciaManhattan(destino) : int
+    }
+
+    class NivelEnergia <<Value Object (imutável)>> {
+        - capacidadeAtual : double
+        - capacidadeMaxima : double
+        + consumir(qtd) : NivelEnergia
+        + recarregarTotal() : NivelEnergia
+    }
+
+    class CompartimentoCarga <<Value Object (imutável)>> {
+        - volumeOcupado : double
+        - volumeMaximo : double
+        + adicionar(recurso, unidades) : CompartimentoCarga
+        + estaCheio() : boolean
+    }
+
+    enum Recurso <<Value Object>> {
+        GELO_AGUA
+        REGOLITO
+        MINERIO_FERRO
+        HELIO_3
+        - nome : String
+        - pesoPorUnidade : double
+    }
+
+    enum Terreno <<Value Object>> {
+        PLANICIE
+        SOLO_ROCHOSO
+        DUNA_REGOLITO
+        CRATERA
+        - tipoSolo : String
+        - multiplicadorConsumo : double
+        - transitavelPorRodas : boolean
+    }
+}
+
+' ---------------------------------------------------------------------
+' FACTORY METHOD
+' ---------------------------------------------------------------------
+package "domain.factory" {
+    class SondaFactory <<Factory Method>> {
+        + {static} criarSonda(tipo, id) : Sonda
+        + {static} criarSonda(tipo, id, posicao) : Sonda
+        + {static} criarMineradora(...) : SondaMineradora
+        + {static} criarExploradora(...) : SondaExploradora
+    }
+    enum TipoSonda {
+        MINERACAO
+        EXPLORACAO
+    }
+}
+
+' ---------------------------------------------------------------------
+' REPOSITÓRIO (porta no domínio) + EXCEÇÕES
+' ---------------------------------------------------------------------
+package "domain.repository" {
+    interface SondaRepository <<interface>> {
+        + salvar(sonda) : void
+        + buscarPorId(id) : Optional<Sonda>
+        + listarTodas() : List<Sonda>
+        + remover(id) : boolean
+    }
+}
+
+package "domain.exception" {
+    class DomainException <<RuntimeException>>
+    class BateriaCriticaException
+    class CargaExcedidaException
+    class TerrenoInvalidoException
+}
+
+' =====================================================================
+' RELACIONAMENTOS
+' =====================================================================
+Sonda <|-- SondaMineradora
+Sonda <|-- SondaExploradora
+Recarregavel <|.. SondaMineradora
+
+Sonda *-- "1" NivelEnergia
+Sonda *-- "1" Coordenada
+SondaMineradora *-- "1" CompartimentoCarga
+SondaMineradora --> Recurso
+Sonda ..> Terreno : usa em mover()
+CompartimentoCarga ..> Recurso
+
+Sonda ..> CentroDeComando : envia relatório
+Sonda ..> RelatorioMissao : cria
+CentroDeComando o-- "*" RelatorioMissao
+
+SondaFactory ..> TipoSonda
+SondaFactory ..> SondaMineradora : cria
+SondaFactory ..> SondaExploradora : cria
+
+SondaRepository ..> Sonda
+
+NivelEnergia ..> BateriaCriticaException : lança
+CompartimentoCarga ..> CargaExcedidaException : lança
+SondaMineradora ..> TerrenoInvalidoException : lança
+DomainException <|-- BateriaCriticaException
+DomainException <|-- CargaExcedidaException
+DomainException <|-- TerrenoInvalidoException
+
+note right of Sonda::executarRotinaAutonoma
+  TEMPLATE METHOD (final):
+  1) validarStatus()
+  2) mover(destino, terreno)
+  3) realizarAcaoLocal()  (hook)
+  4) envia RelatorioMissao ao CentroDeComando
+end note
+
+@enduml
